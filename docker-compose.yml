@@ -248,7 +248,7 @@ services:
     #   docker compose run --rm analytics-jobs python spark_gold.py tx 2026-10
     #   docker compose run --rm analytics-jobs python pg_export.py tx
     #   docker compose run --rm analytics-jobs python load_us_states.py
-    #   docker compose run --rm analytics-jobs flink run -py flink_stream.py
+    #   docker compose run --rm analytics-jobs bash -c 'pip install -q -r requirements-flink.txt && flink run -py flink_stream.py'
     build: ./services/analytics-py
     profiles: ["jobs"]
     environment:
@@ -317,8 +317,8 @@ services:
   # ---- platform services (build locally) -------------------------------------
   portal:  # fallback static host — the Caddy edge serves the PWA publicly;
     # this nginx tier is kept only for direct debugging on localhost
-    image: nginx:1.27-alpine
-    ports: ["127.0.0.1:3001:80"]
+    image: nginxinc/nginx-unprivileged:1.27-alpine   # not root (2026-12-09, Trivy DS-0002); listens on 8080
+    ports: ["127.0.0.1:3001:8080"]
     volumes:
       - ./portal:/usr/share/nginx/html:ro
       - ./portal/nginx.conf:/etc/nginx/conf.d/default.conf:ro

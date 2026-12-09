@@ -7,6 +7,6 @@ COPY . .
 USER 10001
 # Entrypoint is selected per job, e.g.:
 #   spark-submit spark_gold.py tx 2026-09
-#   flink run -py flink_stream.py
+#   pip install -r requirements-flink.txt && flink run -py flink_stream.py  (separate env: pyflink caps pyarrow<21)
 #   python datafusion_service.py | ray_jobs.py | sedona_geo.py
 CMD ["python", "datafusion_service.py"]

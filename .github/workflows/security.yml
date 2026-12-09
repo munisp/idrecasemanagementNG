@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with: { go-version: "1.23" }
+        with: { go-version-file: services/case-api-go/go.mod, cache-dependency-path: services/case-api-go/go.sum }
       - uses: securego/gosec@e7685000124dacf6157870177d17bae6b10e4359 # master
         with:
           args: -no-fail -fmt sarif -out gosec.sarif ./...
@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with: { go-version: "1.23" }
+        with: { go-version-file: services/case-api-go/go.mod, cache-dependency-path: services/case-api-go/go.sum }
       - run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - run: cd services/case-api-go && govulncheck ./...
 

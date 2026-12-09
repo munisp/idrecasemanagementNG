@@ -1,0 +1,15 @@
+# PyFlink submission environment ONLY — not part of the analytics-py service
+# image (Dockerfile installs requirements.txt). flink_stream.py guards its
+# pyflink imports, so the service, its tests, and the batch tier run without it.
+#
+# Why this is separate (2026-12-09): every published apache-flink release caps
+# pyarrow<21, while PYSEC-2026-113 requires pyarrow>=23.0.1 — the two cannot
+# coexist in one environment, and the pip-audit gate (security.yml) fails the
+# build on the vulnerable pyarrow. The Flink job executes on the Flink cluster
+# (compose flink-jobmanager/taskmanager, image flink:1.20); install this file
+# only into the throwaway environment you submit jobs from:
+#
+#   pip install -r requirements-flink.txt && flink run -py flink_stream.py
+#
+apache-flink>=1.19
+httplib2>=0.32.0  # PYSEC-2026-3444

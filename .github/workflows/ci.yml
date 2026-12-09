@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with: { go-version: "1.23" }
+        with: { go-version: "1.27" }
       - run: |
           cd services/case-api-go
           go build ./... && go vet ./cmd/server/ && go test ./cmd/server/
@@ -29,7 +29,10 @@ jobs:
           python -m compileall -q services/doc-intel-py services/idre-workflows-py \
             services/analytics-py services/outbox-relay-py services/edge-bridge-py \
             services/graph-intel-py services/lettergen-py
-          pip install -q pytest
+          # Test deps only: heavy ML/OCR stacks (docling, paddleocr, transformers)
+          # load lazily inside the workers; the unit tests never touch them.
+          sudo apt-get install -y -q tesseract-ocr
+          pip install -q pytest numpy opencv-python-headless httpx pytesseract pillow pyyaml 'psycopg[binary]'
           cd services/doc-intel-py && python -m pytest -q
   yaml:
     runs-on: ubuntu-latest
@@ -39,7 +42,9 @@ jobs:
           pip install -q pyyaml
           python - <<'EOF'
           import glob, yaml, sys
-          for f in glob.glob('deploy/**/*.yaml', recursive=True) + ['docker-compose.yml']:
+          files = [f for f in glob.glob('deploy/**/*.yaml', recursive=True)
+                   if not f.endswith('.gotmpl.yaml')]  # Helm templates are not plain YAML
+          for f in files + ['docker-compose.yml']:
               list(yaml.safe_load_all(open(f)))
           print('all deploy YAML parses')
           EOF
