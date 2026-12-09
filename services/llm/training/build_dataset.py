@@ -2,6 +2,8 @@
 # Author: Patrick Munis at newwave
 """Build SECTOR-CONDITIONED instruction datasets (JSONL) for QLoRA tuning.
 
+Requires: pip install defusedxml  (parses the downloaded eCFR XML safely)
+
 NG is multi-program: one Ollama host serves NSA/IDR, FL AHCA CDR, and any
 future sector (appraisal, tax, insurance…). One blended model is operationally
 right here (OLLAMA_MAX_LOADED_MODELS=1), so every row is CONDITIONED on its
@@ -31,7 +33,7 @@ import json
 import re
 import sys
 import urllib.request
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as SafeET  # downloaded eCFR document — no entity expansion
 from pathlib import Path
 
 ECFR_URL = ("https://www.ecfr.gov/api/versioner/v1/full/{date}/title-45.xml"
@@ -61,13 +63,13 @@ REFUSAL_TEMPLATES = [
 def fetch_part149(date: str) -> str:
     req = urllib.request.Request(ECFR_URL.format(date=date),
                                  headers={"User-Agent": "idre-copilot-ng-training/1.0"})
-    with urllib.request.urlopen(req, timeout=120) as r:
+    with urllib.request.urlopen(req, timeout=120) as r:  # nosec B310  # the fixed https eCFR address (ECFR_URL)
         return r.read().decode("utf-8")
 
 
 def sections_from_ecfr(xml_text: str) -> list[tuple[str, str]]:
     out = []
-    for div in ET.fromstring(xml_text).iter("DIV8"):
+    for div in SafeET.fromstring(xml_text).iter("DIV8"):  # defusedxml: no entity expansion from a downloaded document
         sec_no = div.attrib.get("N", "")
         text = re.sub(r"\s+", " ", " ".join(div.itertext())).strip()
         if sec_no and len(text) > 120:

@@ -78,7 +78,7 @@ def chat(endpoint, model, shape):
     req = urllib.request.Request(endpoint.rstrip("/") + "/chat/completions",
                                  data=body, headers={"Content-Type": "application/json"})
     t0 = time.monotonic()
-    with urllib.request.urlopen(req, timeout=120) as r:
+    with urllib.request.urlopen(req, timeout=120) as r:  # nosec B310  # operator-supplied inference endpoint, http(s) only
         out = json.load(r)
     dt = time.monotonic() - t0
     usage = out.get("usage") or {}

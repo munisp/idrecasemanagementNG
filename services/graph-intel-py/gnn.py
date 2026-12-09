@@ -42,7 +42,7 @@ MODEL_VERSION = "graphsage-np-1.0"
 
 
 def _bucket(value: str, n: int) -> int:
-    return int(hashlib.md5((value or "").encode()).hexdigest(), 16) % n
+    return int(hashlib.md5((value or "").encode(), usedforsecurity=False).hexdigest(), 16) % n  # feature bucketing, not security
 
 
 def build_dataset(tenant: str) -> dict:

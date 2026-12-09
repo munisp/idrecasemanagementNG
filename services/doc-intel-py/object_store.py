@@ -51,7 +51,7 @@ class _GatewayStore:
         for k, v in (headers or {}).items():
             req.add_header(k, v)
         try:
-            return urllib.request.urlopen(req, timeout=300)
+            return urllib.request.urlopen(req, timeout=300)  # nosec B310  # internal http(s) object-gateway address from service config
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 raise NotFoundError(path) from e

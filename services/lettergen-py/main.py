@@ -24,6 +24,8 @@ import base64
 import json
 import os
 import re
+
+TENANT_RE = re.compile(r"[a-z][a-z0-9_]{0,40}")
 import signal
 import subprocess
 import sys
@@ -84,7 +86,7 @@ def load_citations(tenant: str, case_id: str) -> dict:
             (tenant, case_id),
         ).fetchone()
         row = c.execute(
-            f"SELECT details FROM tenant_{tenant}.cases WHERE id=%s", (case_id,),
+            f"SELECT details FROM tenant_{tenant}.cases WHERE id=%s", (case_id,),  # nosec B608  # tenant checked by TENANT_RE when the event is read; values are bound
         ).fetchone()
     details = (row[0] if row else {}) or {}
     codes = sorted(set((details.get("cpt_codes") or []) + (details.get("hcpcs_codes") or [])))
@@ -106,7 +108,7 @@ def load_case(tenant: str, case_id: str) -> dict:
     with psycopg.connect(DSN) as c:
         row = c.execute(
             f"""SELECT case_number, provider_id, payer_id, qpa_cents, details
-                FROM tenant_{tenant}.cases WHERE id=%s""",
+                FROM tenant_{tenant}.cases WHERE id=%s""",  # nosec B608  # tenant checked by TENANT_RE when the event is read; values are bound
             (case_id,),
         ).fetchone()
     if not row:
@@ -194,6 +196,8 @@ def template_config(tenant: str, key: str) -> dict:
 
 def handle(evt: dict) -> None:
     tenant, case_id, key = evt["tenant"], evt["case_id"], evt["template"]
+    if not TENANT_RE.fullmatch(str(tenant)):
+        raise ValueError(f"invalid tenant id in event: {tenant!r}")  # tenant_<id> schema is interpolated into SQL below
     requested_by = evt.get("requested_by", "system")
     tpl = template_config(tenant, key)
     fields = load_case(tenant, case_id)
@@ -214,7 +218,7 @@ def handle(evt: dict) -> None:
             f"""INSERT INTO tenant_{tenant}.documents
                   (case_id, object_key, size_bytes, content_type, sealed,
                    uploaded_by, version, scan_status, filename, folder)
-                VALUES (%s,%s,%s,'application/pdf',false,%s,1,'CLEAN',%s,%s)""",
+                VALUES (%s,%s,%s,'application/pdf',false,%s,1,'CLEAN',%s,%s)""",  # nosec B608  # tenant checked by TENANT_RE when the event is read; values are bound
             (case_id, object_key, len(pdf), f"lettergen:{requested_by}", filename,
              tpl.get("folder", "CORRESPONDENCE")),
         )
@@ -237,7 +241,7 @@ def handle(evt: dict) -> None:
         )
         c.execute(
             f"""INSERT INTO public.case_activities (tenant, case_id, type, body)
-                VALUES (%s,%s,'LETTER_GENERATED',%s)""",
+                VALUES (%s,%s,'LETTER_GENERATED',%s)""",  # nosec B608  # static statement; values are bound
             (tenant, case_id, f"{filename} generated from template {key}, sealed, queued for QA"),
         )
     print(f"[lettergen] {tenant}/{case_id}: {key} -> {filename}", flush=True)
