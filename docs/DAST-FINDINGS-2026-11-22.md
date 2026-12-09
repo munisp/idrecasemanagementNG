@@ -208,3 +208,31 @@ Gap audit of every task-pack bullet against the suite. Residuals closed:
   artifacts per the pack's own known-artifact note.
 
 Suite totals after this wave: **orig 68 checks, NG 66 checks**.
+
+## Sixth wave (2026-11-23): prodsec-skills implementation — rate limiting, app-level headers, TTL cap, supply-chain pinning, SBOM
+
+Full triage of RedHatProductSecurity/prodsec-skills (~152 skills) recorded in
+`docs/PRODSEC-SKILLS-MATRIX.md`. Five deltas implemented (both lineages):
+
+- **rate-limiting**: `ratelimit.go` — global per-principal token bucket
+  (subject-keyed, IP fallback), `RATE_LIMIT_RPS`/`RATE_LIMIT_BURST` env,
+  429 + Retry-After, idle-bucket sweeper. Distinct from the pre-existing
+  Redis per-key limiter guarding anonymous surfaces.
+- **http-security-headers**: `securityheaders.go` — nosniff, X-Frame-Options
+  DENY, Referrer-Policy, Cache-Control: no-store on every API response,
+  defense-in-depth behind the Caddy edge.
+- **jwt-token-enforcement**: `KEYCLOAK_MAX_TTL_SECONDS` (default 3600) —
+  tokens whose exp−iat span exceeds the realm maximum are rejected with 401
+  even when signature/issuer/audience all pass.
+- **supply-chain**: every GitHub Action across the four workflows pinned to a
+  full commit SHA; trivy-action moved off the deleted `0.28.0` tag.
+- **sbom-provenance**: SPDX-JSON SBOM artifact generated every security.yml
+  run via SHA-pinned anchore/sbom-action.
+
+Suite additions (8): T2 TTL-cap, T10 ×4 app-header assertions, T12 ×3
+rate-limit behavior (burst throttled / under-limit served / refill after
+cooldown, dedicated subject so other identities' buckets are undisturbed).
+Suite totals: **orig 76 checks, NG 74 checks**.
+
+Residuals recorded in the matrix: jti revocation, semgrep/codeql after a
+ruleset triage pass, doc-intel prompt-injection screening, release signing.

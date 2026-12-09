@@ -79,6 +79,8 @@ print(jwt.encode(claims, pub, algorithm='HS256', headers={'kid': 'dast-key-1'}))
 EOF
 )
 chk T2 "alg confusion RS256->HS256 (pubkey as HMAC secret)" 401 "$(code $BASE/v1/tenants/tx/cases -H "Authorization: Bearer $HS256_TOK")"
+LONGTTL_TOK=$($MINT tx-tester /tenant/tx CASE_MANAGER 7200)
+chk T2 "token lifetime beyond realm maximum (7200s > 3600s cap)" 401 "$(code $BASE/v1/tenants/tx/cases -H "Authorization: Bearer $LONGTTL_TOK")"
 NONE_TOK=$(python3 -c "
 import base64, json
 def b64(o): return base64.urlsafe_b64encode(o).rstrip(b'=').decode()
@@ -129,6 +131,11 @@ chk T9 "mojaloop webhook when provider unconfigured" 401 "$(code -X POST $BASE/a
 echo "=== T10 exposed surface ==="
 chk T10 "healthz body has no version detail" 0 "$(curl -s $BASE/healthz | grep -ci 'version\|build\|commit')"
 chk T10 "metrics not on API port (repeat, unauth)" 404 "$(code $BASE/metrics)"
+HDRS=$(curl -s -D - -o /dev/null --max-time 10 $BASE/v1/tenants/tx/cases -H "Authorization: Bearer $TX_TOK")
+chk T10 "app sets X-Content-Type-Options nosniff" 1 "$(printf '%s' "$HDRS" | grep -ci '^X-Content-Type-Options: nosniff')"
+chk T10 "app sets X-Frame-Options DENY" 1 "$(printf '%s' "$HDRS" | grep -ci '^X-Frame-Options: DENY')"
+chk T10 "app sets Referrer-Policy" 1 "$(printf '%s' "$HDRS" | grep -ci '^Referrer-Policy:')"
+chk T10 "app sets Cache-Control no-store" 1 "$(printf '%s' "$HDRS" | grep -ci '^Cache-Control: no-store')"
 note "listening sockets (for manual review):"; python3 -c "
 seen=set()
 for f in ('/proc/net/tcp','/proc/net/tcp6'):
@@ -208,6 +215,22 @@ chk T11 "logout purges API cache (F4 fixed)" 1 "$(grep -c 'caches.delete' $REPO_
 chk T11 "edge sets HSTS (active snippet)" 1 "$(sed -n '/(security_headers)/,/^}/p' $REPO_ROOT/deploy/caddy/Caddyfile | grep -c Strict-Transport-Security)"
 chk T11 "edge sets nosniff" 1 "$(sed -n '/(security_headers)/,/^}/p' $REPO_ROOT/deploy/caddy/Caddyfile | grep -c X-Content-Type-Options)"
 chk T11 "edge sets CSP" 1 "$(sed -n '/(security_headers)/,/^}/p' $REPO_ROOT/deploy/caddy/Caddyfile | grep -c Content-Security-Policy)"
+
+echo "=== T12 rate limiting (dedicated subject burst) ==="
+# The limiter budgets per subject, so hammering as ratelimit-tester cannot
+# disturb the other identities' buckets. Stack boots RATE_LIMIT_RPS=50 /
+# RATE_LIMIT_BURST=100: 250 rapid requests must trip 429s, then the bucket
+# must refill after a cooldown.
+RL_TOK=$($MINT ratelimit-tester /tenant/tx CASE_MANAGER)
+RL_429=0; RL_200=0
+for i in $(seq 1 250); do
+  c=$(code $BASE/v1/tenants/tx/cases -H "Authorization: Bearer $RL_TOK")
+  case "$c" in 429) RL_429=$((RL_429+1));; 200) RL_200=$((RL_200+1));; esac
+done
+chk T12 "burst beyond limit throttled (429s observed)" 1 "$([ $RL_429 -gt 0 ] && echo 1 || echo 0)"
+chk T12 "requests under limit served (200s observed)" 1 "$([ $RL_200 -gt 0 ] && echo 1 || echo 0)"
+sleep 2
+chk T12 "bucket refills after cooldown" 200 "$(code $BASE/v1/tenants/tx/cases -H "Authorization: Bearer $RL_TOK")"
 
 echo
 if [ "$FAIL" -gt 0 ]; then echo "FAILURES PRESENT ($FAIL of $((PASS+FAIL)))"; exit 1; fi

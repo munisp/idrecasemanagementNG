@@ -53,6 +53,14 @@ type Config struct {
 	KeycloakJWKS    string // https://keycloak/realms/idre/protocol/openid-connect/certs
 	KeycloakIssuer   string // https://keycloak/realms/idre
 	KeycloakAudience string // expected aud claim; "" skips audience validation (legacy realms with no fixed client aud)
+	// prodsec-skills jwt-token-enforcement: reject tokens whose exp-iat span
+	// exceeds the realm maximum, so a misconfigured IdP can't quietly issue
+	// day-long bearer tokens. 0 disables (legacy realms).
+	KeycloakMaxTTLSeconds int
+	// prodsec-skills rate-limiting: per-principal token bucket.
+	// RateLimitRPS 0 disables — explicit operator choice, never the default.
+	RateLimitRPS   int
+	RateLimitBurst int
 	TemporalHost    string // temporal-frontend:7233
 	TemporalNS      string // idre
 	TBAddresses     string // tigerbeetle-0:3000,tigerbeetle-1:3000,...
@@ -103,7 +111,10 @@ func configFromEnv() Config {
 		DatabaseURL:    get("DATABASE_URL", "postgres://idre:idre@localhost:5432/idre"),
 		KeycloakJWKS:   get("KEYCLOAK_JWKS_URL", "http://localhost:8085/realms/idre/protocol/openid-connect/certs"),
 		KeycloakIssuer:   get("KEYCLOAK_ISSUER", "http://localhost:8085/realms/idre"),
-		KeycloakAudience: get("KEYCLOAK_AUDIENCE", ""),
+		KeycloakAudience:      get("KEYCLOAK_AUDIENCE", ""),
+		KeycloakMaxTTLSeconds: getint("KEYCLOAK_MAX_TTL_SECONDS", 3600),
+		RateLimitRPS:          getint("RATE_LIMIT_RPS", 50),
+		RateLimitBurst:        getint("RATE_LIMIT_BURST", 100),
 		TemporalHost:   get("TEMPORAL_HOST", "localhost:7233"),
 		TemporalNS:     get("TEMPORAL_NAMESPACE", "idre"),
 		TBAddresses:    get("TIGERBEETLE_ADDRESSES", "localhost:3000"),
@@ -197,6 +208,7 @@ type authn struct {
 	keys        jwk.Set
 	issuer      string
 	audience    string // enforced when non-empty (KEYCLOAK_AUDIENCE)
+	maxTTL      time.Duration // max token exp-iat span when > 0 (KEYCLOAK_MAX_TTL_SECONDS)
 	workerToken string // shared secret for service-to-service calls; "" disables this path
 }
 
@@ -230,6 +242,13 @@ func (a *authn) middleware(next http.Handler) http.Handler {
 		tok, err := jwt.ParseString(raw, parseOpts...)
 		if err != nil {
 			http.Error(w, `{"error":"invalid token"}`, http.StatusUnauthorized)
+			return
+		}
+		if a.maxTTL > 0 && tok.Expiration().Sub(tok.IssuedAt()) > a.maxTTL {
+			// prodsec-skills jwt-token-enforcement: a token whose lifetime
+			// exceeds the realm maximum is rejected even when every
+			// signature/issuer/audience check passes.
+			http.Error(w, `{"error":"token lifetime exceeds realm maximum"}`, http.StatusUnauthorized)
 			return
 		}
 		p := principal{Subject: tok.Subject()}
@@ -334,11 +353,21 @@ type server struct {
 	tb      tb.Client
 	docs    *docStore
 	rds     *redisClient // cache + idempotency (fail-open)
+	rl      *rateLimiter // nil = rate limiting disabled (RATE_LIMIT_RPS=0)
 	permify string       // Permify base URL ("" = ReBAC check disabled, dev mode)
 	// graphBackends: the Entity 360 relationship-graph provider chain
 	// (GRAPH_BACKENDS — sql | age | falkordb; sql always last). See
 	// graph_provider.go.
 	graphBackends []graphProvider
+}
+
+func getint(k string, d int) int {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return d
 }
 
 func envOr(k, d string) string {
@@ -474,7 +503,7 @@ func main() {
 			rds.setex("idre:jwks", 300, string(buf))
 		}
 	}
-	a := &authn{keys: keys, issuer: cfg.KeycloakIssuer, audience: cfg.KeycloakAudience, workerToken: cfg.WorkerToken}
+	a := &authn{keys: keys, issuer: cfg.KeycloakIssuer, audience: cfg.KeycloakAudience, maxTTL: time.Duration(cfg.KeycloakMaxTTLSeconds) * time.Second, workerToken: cfg.WorkerToken}
 
 	docs, err := newDocStore(
 		envOr("MINIO_ENDPOINT", "localhost:9000"),
@@ -485,8 +514,11 @@ func main() {
 		permify: envOr("PERMIFY_URL", "")}
 	s.graphBackends = buildGraphBackends(pool, s)
 
+	if cfg.RateLimitRPS > 0 {
+		s.rl = newRateLimiter(float64(cfg.RateLimitRPS), cfg.RateLimitBurst)
+	}
 	r := chi.NewRouter()
-	r.Use(chimw.RequestID, chimw.RealIP, chimw.Logger, chimw.Recoverer, instrument)
+	r.Use(securityHeaders, chimw.RequestID, chimw.RealIP, chimw.Logger, chimw.Recoverer, instrument)
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	// Metrics run on a DEDICATED listener (default :9091), never on the API
@@ -499,7 +531,7 @@ func main() {
 
 	// Authenticated, tenant-scoped API.
 	r.Route("/v1/tenants/{tenant}", func(r chi.Router) {
-		r.Use(a.middleware, tenancy, s.accessGuard)
+		r.Use(a.middleware, s.rateLimitGlobal, tenancy, s.accessGuard)
 		r.Post("/cases/initiate", s.initiateCase)
 		r.Get("/cases/prefill", s.casePrefill)      // prefill suggestions for the initiation form
 		r.Get("/cases/attention", s.casesAttention) // portfolio-level "what needs me most"
