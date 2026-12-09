@@ -233,6 +233,17 @@ def assess_page_quality(img: Image.Image) -> dict:
             "brightness": round(brightness, 1), "poor": poor}
 
 
+def _rect_angle(raw: float) -> float:
+    """Normalize a cv2.minAreaRect angle to [-45, 45). The rect at angle θ is
+    the same rect at θ±90 (w/h swapped), and OpenCV's convention for which it
+    reports has shifted across releases (4.x leans [-90, 0), 5.x differs), so
+    a 5° skew can arrive as -5, +5, -85, or +85 depending on version and
+    aspect. The modulo collapses all of those to the same signed value; the
+    caller's rotate-and-verify pass guards the residual sign ambiguity."""
+    a = raw % 90
+    return a - 90 if a >= 45 else a
+
+
 def deskew_image(img: Image.Image) -> Image.Image:
     """Estimate and correct page skew via the ink pixels' minimum-area
     rectangle. Scanners and phone photos routinely land 1-5 degrees off, and
@@ -248,9 +259,7 @@ def deskew_image(img: Image.Image) -> Image.Image:
     coords = np.column_stack(np.where(ink > 0))
     if len(coords) < 200:
         return img
-    angle = cv2.minAreaRect(coords)[-1]
-    if angle >= 45:
-        angle -= 90
+    angle = _rect_angle(cv2.minAreaRect(coords)[-1])
     if abs(angle) < 0.3 or abs(angle) > 15:
         return img
     # minAreaRect's angle sign convention shifts with the rectangle's aspect
@@ -261,8 +270,7 @@ def deskew_image(img: Image.Image) -> Image.Image:
         c = np.column_stack(np.where(g < 128))
         if len(c) < 200:
             return 0.0
-        a = cv2.minAreaRect(c)[-1]
-        return a - 90 if a >= 45 else a
+        return _rect_angle(cv2.minAreaRect(c)[-1])
 
     h, w = gray.shape
     raw = np_from_pil(img)

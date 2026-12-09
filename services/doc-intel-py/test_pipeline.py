@@ -428,9 +428,7 @@ def test_deskew_corrects_small_rotation():
     fixed = pl.deskew_image(Image.fromarray(rotated))
     gray = cv2.cvtColor(np.array(fixed), cv2.COLOR_RGB2GRAY)
     coords = np.column_stack(np.where(gray < 128))
-    angle = cv2.minAreaRect(coords)[-1]
-    if angle >= 45:
-        angle -= 90
+    angle = pl._rect_angle(cv2.minAreaRect(coords)[-1])  # OpenCV-version-proof normalization
     assert abs(angle) < 1.5  # 5 degrees in, sub-1.5 out
 
 
