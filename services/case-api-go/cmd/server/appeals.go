@@ -22,7 +22,10 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -314,6 +317,21 @@ func (s *server) notifyAppealAssigned(ctx context.Context, tenant, appealID stri
 // ---------- mutations ----------------------------------------------------------
 
 // createAppealCore inserts the appeal, runs assignment, notifies, and returns
+// newAppealNumber builds APL-<TENANT>-<yyyymmdd-hhmmss>-<4 hex>: the
+// crypto-rand suffix keeps two creations inside the same second (mailbox
+// worker vs. manual record) from tripping the appeals_number unique index.
+func newAppealNumber(tenant string, received time.Time) string {
+	var b [2]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// crypto/rand must never block intake; nanoseconds are unique enough
+		// as a last-resort suffix.
+		return fmt.Sprintf("APL-%s-%s-%04x", strings.ToUpper(tenant),
+			received.Format("20060102-150405"), time.Now().UnixNano()&0xffff)
+	}
+	return fmt.Sprintf("APL-%s-%s-%s", strings.ToUpper(tenant),
+		received.Format("20060102-150405"), hex.EncodeToString(b[:]))
+}
+
 // (id, appeal_number, created bool). Dedups on (message_id) for EMAIL source.
 func (s *server) createAppealCore(r *http.Request, tenant string, in struct {
 	CaseNumber string `json:"case_number"`
@@ -349,7 +367,7 @@ func (s *server) createAppealCore(r *http.Request, tenant string, in struct {
 			caseID = &cid
 		}
 	}
-	num := fmt.Sprintf("APL-%s-%s", strings.ToUpper(tenant), received.Format("20060102-150405"))
+	num := newAppealNumber(tenant, received)
 	if in.MessageID != "" {
 		var existingID, existingNum string
 		if err := s.db.QueryRow(ctx, fmt.Sprintf(
@@ -369,13 +387,33 @@ func (s *server) createAppealCore(r *http.Request, tenant string, in struct {
 		}
 	}
 	var id string
-	err := s.db.QueryRow(ctx, fmt.Sprintf(
-		`INSERT INTO tenant_%s.appeals (appeal_number, case_id, status, source, message_id,
-		        from_addr, subject, body, language, assigned_attorney, received_at)
-		 VALUES ($1,$2,'ATTORNEY_NOTIFIED',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, tbl),
-		num, caseID, src, nilIfEmpty(in.MessageID), nilIfEmpty(in.From),
-		nilIfEmpty(in.Subject), nilIfEmpty(truncate(in.Body, 20000)), lang,
-		nilIfEmpty(attorney), received).Scan(&id)
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		err = s.db.QueryRow(ctx, fmt.Sprintf(
+			`INSERT INTO tenant_%s.appeals (appeal_number, case_id, status, source, message_id,
+			        from_addr, subject, body, language, assigned_attorney, received_at)
+			 VALUES ($1,$2,'ATTORNEY_NOTIFIED',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, tbl),
+			num, caseID, src, nilIfEmpty(in.MessageID), nilIfEmpty(in.From),
+			nilIfEmpty(in.Subject), nilIfEmpty(truncate(in.Body, 20000)), lang,
+			nilIfEmpty(attorney), received).Scan(&id)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+			break
+		}
+		// Unique collision: either the appeal number (two creations inside the
+		// same second) or a mailbox redelivery that raced the pre-check above.
+		// Re-run the message_id dedup first so a raced redelivery still folds
+		// onto the original appeal instead of duplicating it.
+		if in.MessageID != "" {
+			var existingID, existingNum string
+			if qerr := s.db.QueryRow(ctx, fmt.Sprintf(
+				`SELECT id, appeal_number FROM tenant_%s.appeals WHERE message_id=$1`, tbl),
+				in.MessageID).Scan(&existingID, &existingNum); qerr == nil {
+				return existingID, existingNum, false, nil
+			}
+		}
+		num = newAppealNumber(tenant, received)
+	}
 	if err != nil {
 		return "", "", false, err
 	}
