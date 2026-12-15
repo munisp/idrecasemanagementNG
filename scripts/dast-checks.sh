@@ -66,16 +66,21 @@ chk T2 "wrong issuer" 401 "$(code $BASE/v1/tenants/tx/cases -H "Authorization: B
 BADAUD_TOK=$($MINT tx-tester /tenant/tx CASE_MANAGER 900 http://localhost/auth/realms/idre attacker-api)
 chk T2 "wrong audience" 401 "$(code $BASE/v1/tenants/tx/cases -H "Authorization: Bearer $BADAUD_TOK")"
 HS256_TOK=$(python3 - <<EOF
-import json, time
-import jwt
+import base64, hashlib, hmac, json, time
 pub = json.load(open('$JWKS_DIR/key.json'))['public_pem']
 now = int(time.time())
 # the classic confusion attack: alg flipped to HS256, HMAC secret = the
 # RSA public key from the JWKS (public by definition). Must never verify.
+# minted with stdlib hmac: PyJWT refuses asymmetric PEM strings as HMAC
+# secrets, and real attackers don't use PyJWT either.
+def b64(b): return base64.urlsafe_b64encode(b).rstrip(b'=').decode()
+hdr = b64(json.dumps({'alg': 'HS256', 'typ': 'JWT', 'kid': 'dast-key-1'}).encode())
 claims = {'iss': 'http://localhost/auth/realms/idre', 'aud': 'idre-api',
           'sub': 'tx-tester', 'iat': now, 'exp': now + 900,
           'groups': ['/tenant/tx'], 'realm_access': {'roles': ['CASE_MANAGER']}, 'typ': 'Bearer'}
-print(jwt.encode(claims, pub, algorithm='HS256', headers={'kid': 'dast-key-1'}))
+pl = b64(json.dumps(claims).encode())
+sig = b64(hmac.new(pub.encode(), f'{hdr}.{pl}'.encode(), hashlib.sha256).digest())
+print(f'{hdr}.{pl}.{sig}')
 EOF
 )
 chk T2 "alg confusion RS256->HS256 (pubkey as HMAC secret)" 401 "$(code $BASE/v1/tenants/tx/cases -H "Authorization: Bearer $HS256_TOK")"
