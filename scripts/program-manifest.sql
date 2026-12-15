@@ -119,3 +119,27 @@ VALUES ('tx', 'tx-auto-appraisal', $$
 }
 $$::jsonb)
 ON CONFLICT (tenant) DO UPDATE SET config=EXCLUDED.config, program=EXCLUDED.program, updated_at=now();
+
+
+-- 3. Appeals defaults for every seeded program (45 CFR 149.510 external-review
+--    appeal handling): the case-api reads config->'appeals' for the attorney
+--    mailbox, PM cc list, stage deadlines, CEZE review endpoint, and the
+--    languages correspondence templates render in. Absent keys fall back to
+--    code defaults (24/72/120h, en only) — this block makes them explicit and
+--    operator-editable without a deploy.
+UPDATE public.program_rules
+SET config = config || $$
+{
+  "appeals": {
+    "attorney_email": "",
+    "attorney_sub": "",
+    "attorney_emails": {},
+    "pm_emails": [],
+    "notify_hours": 24,
+    "collect_hours": 72,
+    "upload_hours": 120,
+    "ceze_endpoint": "",
+    "languages": ["en", "es"]
+  }
+}$$::jsonb
+WHERE NOT (config ? 'appeals');
