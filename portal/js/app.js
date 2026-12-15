@@ -143,6 +143,7 @@
     links.push(["#/queues/CLINICAL", "✚", "Clinical queue"]);
     links.push(["#/queues/LEGAL", "§", "Legal queue"]);
   }
+  if (has("ATTORNEY", "PM")) links.push(["#/appeals", "✶", "Appeals"]);
   if (has("PARTY", "CASE_MANAGER")) links.push(["#/new", "＋", `New ${App.t("case_noun").toLowerCase()}`]);
   links.push(["#/ask", "✦", "Ask the graph"]);
   if (has("CASE_MANAGER", "ATTORNEY", "FEDERAL_ADMIN", "PLATFORM_ADMIN")) links.push(["#/assistant", "❖", "Assistant"]);
@@ -252,6 +253,8 @@
     [/^#\/cases\/([\w-]+)$/, (m) => Views.caseDetail(m[1])],
     [/^#\/cases\/([\w-]+)\/offers$/, (m) => Views.caseOffers(m[1])],
     [/^#\/queues\/(CODING|CLINICAL|LEGAL)(\?.*)?$/, (m) => Views.queueView(m[1])],
+    [/^#\/appeals$/, Views.appealsView],
+    [/^#\/appeals\/([\w-]+)$/, (m) => Views.appealDetail(m[1])],
     [/^#\/insights$/, Views.insightsView],
     [/^#\/party$/, Views.partyCases],
     [/^#\/party\/cases\/([\w-]+)$/, (m) => Views.partyCaseDetail(m[1])],

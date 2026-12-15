@@ -117,12 +117,17 @@ var (
 	intakePageRoles       = []string{"CASE_MANAGER", "ARBITRATOR", "PM", "FEDERAL_ADMIN", "PLATFORM_ADMIN", "STATE_AUDITOR", serviceRole}
 	deliverablesPageRoles = []string{"CASE_MANAGER", "ARBITRATOR", "PM", "FEDERAL_ADMIN", "PLATFORM_ADMIN", "STATE_AUDITOR", serviceRole}
 	voicePageRoles        = []string{"CASE_MANAGER", "FEDERAL_ADMIN", "PLATFORM_ADMIN", "STATE_AUDITOR", serviceRole}
+	// Appeals are the exception to admin inclusion: the requirement is that
+	// ATTORNEY and PM are the ONLY roles, so the page policy is narrow too.
+	// (appeals.go enforces the same floor on every mutation.)
+	appealsPageRoles = []string{"ATTORNEY", "PM", serviceRole}
 )
 
 var pagePolicies = []pagePolicy{
 	{regexp.MustCompile(`^/intake$`), intakePageRoles, "Intake"},
 	{regexp.MustCompile(`^/deliverables$`), deliverablesPageRoles, "Deliverables"},
 	{regexp.MustCompile(`^/voice/(intake|logs)$`), voicePageRoles, "Voice console"},
+	{regexp.MustCompile(`^/appeals(|/[0-9a-fA-F-]{36})$`), appealsPageRoles, "Appeals"},
 }
 
 // filingDetailKeys are the parts of a case's details its filer supplied or

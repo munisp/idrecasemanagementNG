@@ -416,6 +416,27 @@ services:
       KAFKA_BROKERS: kafka:9092
     depends_on: [postgres, kafka]
 
+  appeals-worker:  # Appeals mailbox -> case-api intake -> review packet -> CEZE upload
+    build: ./services/appeals-py
+    environment:
+      CASE_API_URL: http://case-api:8080
+      WORKER_TOKEN: ${WORKER_TOKEN:-}
+      TENANTS: ${APPEALS_TENANTS:-tx}          # comma-separated tenants to poll
+      APPEALS_IMAP_HOST: ${APPEALS_IMAP_HOST:-}   # empty disables mailbox intake
+      APPEALS_IMAP_PORT: ${APPEALS_IMAP_PORT:-993}
+      APPEALS_IMAP_USER: ${APPEALS_IMAP_USER:-}
+      APPEALS_IMAP_PASS: ${APPEALS_IMAP_PASS:-}
+      APPEALS_IMAP_MAILBOX: ${APPEALS_IMAP_MAILBOX:-INBOX}
+      STORAGE_GATEWAY_URL: http://storage:8094
+      STORAGE_INTERNAL_TOKEN: ${STORAGE_INTERNAL_TOKEN:-dev-storage-token}
+      OPENDAL_BUCKET: ${OPENDAL_BUCKET:-idre}
+      CEZE_TOKEN: ${CEZE_TOKEN:-}              # bearer token for the CEZE endpoint
+      POLL_SECONDS: ${APPEALS_POLL_SECONDS:-60}
+      STATE_DIR: /state                         # UID cursors (named volume)
+    volumes:
+      appeals-state: /state
+    depends_on: [case-api, storage]
+
   permify:  # ReBAC authorization (schema: deploy/permify/schema.perm)
     image: ghcr.io/permify/permify:v1.4.8
     command: ["serve", "--database-engine=postgres",
@@ -493,6 +514,7 @@ volumes:
   miniodata:
   ollamadata:
   lakehouse:
+  appeals-state:
   clamdb:
   caddydata:
   caddyconf:

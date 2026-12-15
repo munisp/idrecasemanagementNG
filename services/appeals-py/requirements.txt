@@ -1,0 +1,4 @@
+# Author: Patrick Munis at newwave
+# The appeals worker is stdlib-only by design (imaplib/email/urllib/hashlib):
+# nothing to install. This file exists so the Dockerfile's pip install step
+# stays uniform with the other Python services.

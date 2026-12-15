@@ -165,12 +165,61 @@ BEGIN
         CREATE INDEX IF NOT EXISTS documents_case ON %I.documents (case_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS sealed_offers_case ON %I.sealed_offers (case_id);
         CREATE INDEX IF NOT EXISTS outbox_unpublished ON %I.outbox (id) WHERE published_at IS NULL;
+        -- Appeal management (2026-12-16) — mirrors scripts/appeals.sql, which
+        -- backfills the same tables onto tenants that already existed.
+        CREATE TABLE IF NOT EXISTS %I.appeals (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            appeal_number text NOT NULL,
+            case_id uuid,
+            status text NOT NULL DEFAULT 'RECEIVED',
+            source text NOT NULL,
+            message_id text,
+            from_addr text, subject text, body text,
+            language text NOT NULL DEFAULT 'en',
+            assigned_attorney text,
+            received_at timestamptz NOT NULL DEFAULT now(),
+            attorney_notified_at timestamptz,
+            docs_collected_at timestamptz,
+            uploaded_at timestamptz,
+            review_started_at timestamptz,
+            closed_at timestamptz,
+            ceze_receipt text,
+            details jsonb NOT NULL DEFAULT '{}',
+            created_at timestamptz NOT NULL DEFAULT now(),
+            updated_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS appeals_received ON %I.appeals (received_at DESC, id);
+        CREATE INDEX IF NOT EXISTS appeals_status   ON %I.appeals (status, received_at DESC);
+        CREATE INDEX IF NOT EXISTS appeals_case     ON %I.appeals (case_id) WHERE case_id IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS appeals_number ON %I.appeals (appeal_number);
+        CREATE UNIQUE INDEX IF NOT EXISTS appeals_message ON %I.appeals (message_id) WHERE message_id IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS %I.appeal_documents (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            appeal_id uuid NOT NULL,
+            object_key text NOT NULL,
+            filename text, content_type text, size_bytes bigint, sha256 text,
+            sealed boolean NOT NULL DEFAULT false,
+            source text NOT NULL DEFAULT 'ATTACHMENT',
+            created_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS appeal_docs_appeal ON %I.appeal_documents (appeal_id, created_at);
+        CREATE TABLE IF NOT EXISTS %I.appeal_events (
+            id bigserial PRIMARY KEY,
+            appeal_id uuid NOT NULL,
+            type text NOT NULL,
+            actor text NOT NULL,
+            body text NOT NULL DEFAULT '',
+            created_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS appeal_events_appeal ON %I.appeal_events (appeal_id, id);
         ALTER TABLE %I.outbox SET (
             autovacuum_vacuum_scale_factor = 0.01,
             autovacuum_analyze_scale_factor = 0.005);
     $ddl$, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant,
            'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant,
-           'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant);
+           'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant,
+           'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant,
+           'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant, 'tenant_'||p_tenant);
 END;
 $$ LANGUAGE plpgsql;
 

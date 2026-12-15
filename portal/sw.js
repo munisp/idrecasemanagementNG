@@ -1,7 +1,7 @@
 // Author: Patrick Munis at newwave
 // Service worker: app-shell PWA. Static assets cache-first; API network-first
 // with offline JSON fallback; navigation requests fall back to the cached shell.
-const SHELL = "idre-shell-v1";
+const SHELL = "idre-shell-v2"; // bumped: appeals views/api/nav (2026-12-16); activate purges v1
 const API = "idre-api-v1";
 const SHELL_ASSETS = [
   "/", "/index.html", "/css/app.css", "/manifest.webmanifest",

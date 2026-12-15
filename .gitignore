@@ -11,3 +11,6 @@ __pycache__/
 # Rust build artifacts
 /services/vault-rs/target/
 target/
+# DAST harness keys are generated per-run (dast-gate.yml); never commit them
+scripts/dast/key.json
+scripts/dast/jwks.json

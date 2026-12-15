@@ -34,7 +34,7 @@ document_requests.sql features.sql fee_payments.sql healthplan_onboarding.sql
 npi_registry.sql offers.sql onboarding-and-docintel.sql
 onboarding-requirements-seed.sql payments.sql portal_uploads.sql
 productivity.sql program-rules.sql qa_learning.sql respondents.sql
-sharebox.sql tenant_brand.sql tpa_bulk_disputes.sql tpa_onboarding.sql
+appeals.sql sharebox.sql tenant_brand.sql tpa_bulk_disputes.sql tpa_onboarding.sql
 tpa_saved_payments.sql"
 [ "$HAVE_TRGM" = 1 ] && SCRIPTS="$SCRIPTS entity360.sql db-optimization.sql"
 [ "$HAVE_AGE" = 1 ] && SCRIPTS="$SCRIPTS graph-age.sql"

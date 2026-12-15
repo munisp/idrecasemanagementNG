@@ -182,6 +182,15 @@ const Api = (() => {
       grabNext: () => req("POST", `${t()}/queues/grab-next`),
       letter: (caseId, template, qs) => req("POST", `${t()}/cases/${caseId}/letters/${template}${qs || ""}`),
     },
+    // Appeal management — server restricts every one of these to ATTORNEY + PM.
+    appeals: {
+      list: (status) => req("GET", `${t()}/appeals${status ? "?status=" + encodeURIComponent(status) : ""}`),
+      get: (id) => req("GET", `${t()}/appeals/${id}`),
+      create: (p) => req("POST", `${t()}/appeals`, p),
+      transition: (id, to) => req("POST", `${t()}/appeals/${id}/transition`, { to }),
+      assign: (id, attorney_sub) => req("POST", `${t()}/appeals/${id}/assign`, { attorney_sub }),
+      link: (id, case_number) => req("POST", `${t()}/appeals/${id}/link`, { case_number }),
+    },
     graph: {
       ask: (question, k) => req("POST", `${t()}/graph/ask`, { question, k }),
       feedback: (logId, rating) => req("POST", `${t()}/graph/feedback`, { log_id: logId, rating }),

@@ -48,9 +48,9 @@ import (
 // ---------------------------------------------------------------------------
 
 type Config struct {
-	Addr            string // :8080
-	DatabaseURL     string // postgres://...
-	KeycloakJWKS    string // https://keycloak/realms/idre/protocol/openid-connect/certs
+	Addr             string // :8080
+	DatabaseURL      string // postgres://...
+	KeycloakJWKS     string // https://keycloak/realms/idre/protocol/openid-connect/certs
 	KeycloakIssuer   string // https://keycloak/realms/idre
 	KeycloakAudience string // expected aud claim; "" skips audience validation (legacy realms with no fixed client aud)
 	// prodsec-skills jwt-token-enforcement: reject tokens whose exp-iat span
@@ -59,8 +59,8 @@ type Config struct {
 	KeycloakMaxTTLSeconds int
 	// prodsec-skills rate-limiting: per-principal token bucket.
 	// RateLimitRPS 0 disables — explicit operator choice, never the default.
-	RateLimitRPS   int
-	RateLimitBurst int
+	RateLimitRPS    int
+	RateLimitBurst  int
 	TemporalHost    string // temporal-frontend:7233
 	TemporalNS      string // idre
 	TBAddresses     string // tigerbeetle-0:3000,tigerbeetle-1:3000,...
@@ -107,17 +107,17 @@ func configFromEnv() Config {
 		return d
 	}
 	return Config{
-		Addr:           get("ADDR", ":8080"),
-		DatabaseURL:    get("DATABASE_URL", "postgres://idre:idre@localhost:5432/idre"),
-		KeycloakJWKS:   get("KEYCLOAK_JWKS_URL", "http://localhost:8085/realms/idre/protocol/openid-connect/certs"),
-		KeycloakIssuer:   get("KEYCLOAK_ISSUER", "http://localhost:8085/realms/idre"),
+		Addr:                  get("ADDR", ":8080"),
+		DatabaseURL:           get("DATABASE_URL", "postgres://idre:idre@localhost:5432/idre"),
+		KeycloakJWKS:          get("KEYCLOAK_JWKS_URL", "http://localhost:8085/realms/idre/protocol/openid-connect/certs"),
+		KeycloakIssuer:        get("KEYCLOAK_ISSUER", "http://localhost:8085/realms/idre"),
 		KeycloakAudience:      get("KEYCLOAK_AUDIENCE", ""),
 		KeycloakMaxTTLSeconds: getint("KEYCLOAK_MAX_TTL_SECONDS", 3600),
 		RateLimitRPS:          getint("RATE_LIMIT_RPS", 50),
 		RateLimitBurst:        getint("RATE_LIMIT_BURST", 100),
-		TemporalHost:   get("TEMPORAL_HOST", "localhost:7233"),
-		TemporalNS:     get("TEMPORAL_NAMESPACE", "idre"),
-		TBAddresses:    get("TIGERBEETLE_ADDRESSES", "localhost:3000"),
+		TemporalHost:          get("TEMPORAL_HOST", "localhost:7233"),
+		TemporalNS:            get("TEMPORAL_NAMESPACE", "idre"),
+		TBAddresses:           get("TIGERBEETLE_ADDRESSES", "localhost:3000"),
 		// No safe default: this value is fixed by whichever `tigerbeetle format
 		// --cluster=N` created the replicas' on-disk state, and a wrong ID
 		// doesn't error -- the client just hangs forever with every connection
@@ -207,9 +207,9 @@ type principal struct {
 type authn struct {
 	keys        jwk.Set
 	issuer      string
-	audience    string // enforced when non-empty (KEYCLOAK_AUDIENCE)
+	audience    string        // enforced when non-empty (KEYCLOAK_AUDIENCE)
 	maxTTL      time.Duration // max token exp-iat span when > 0 (KEYCLOAK_MAX_TTL_SECONDS)
-	workerToken string // shared secret for service-to-service calls; "" disables this path
+	workerToken string        // shared secret for service-to-service calls; "" disables this path
 }
 
 // serviceRole is the synthetic role a valid WORKER_TOKEN caller gets. Never a
@@ -545,8 +545,8 @@ func main() {
 		r.Get("/telemetry/action-stats", s.telemetryActionStats)   // per-action calibration: prior vs observed
 		r.Get("/telemetry/prefill-stats", s.telemetryPrefillStats) // per-field prefill accept rates
 		r.Get("/analytics/transitions", s.analyticsTransitions)
-		r.Post("/fees/transfer", s.postFeeTransfer)                // escrow/admin/IDRE fee double-entry
-		r.Post("/cases/{caseId}/signal", s.signalCase)             // e.g. response filed, fees paid
+		r.Post("/fees/transfer", s.postFeeTransfer)    // escrow/admin/IDRE fee double-entry
+		r.Post("/cases/{caseId}/signal", s.signalCase) // e.g. response filed, fees paid
 
 		// Documents: encrypted upload, authorized download, analysis status.
 		r.Post("/cases/{caseId}/documents", s.uploadDocument)
@@ -606,6 +606,24 @@ func main() {
 		r.Post("/tasks/{taskId}/complete", s.completeTask)
 		r.Post("/notes", s.addNote)
 		r.Get("/search", s.globalSearch)
+
+		// Appeal management — ATTORNEY + PM (program manager) only; the
+		// boundary is enforced in every handler (appeals.go), not by hiding
+		// the portal menu entry.
+		r.Get("/appeals", s.listAppeals)
+		r.Post("/appeals", s.createAppeal)
+		r.Get("/appeals/{appealId}", s.getAppeal)
+		r.Post("/appeals/{appealId}/transition", s.transitionAppeal)
+		r.Post("/appeals/{appealId}/assign", s.assignAppeal)
+		r.Post("/appeals/{appealId}/link", s.linkAppeal)
+		// Appeals worker (services/appeals-py): mailbox intake, packet build,
+		// CEZE upload, deadline escalations. Worker-token only.
+		r.Post("/internal/appeals/intake", s.appealIntake)
+		r.Get("/internal/appeals/config", s.appealWorkerConfig)
+		r.Get("/internal/appeals/pending", s.appealPendingWork)
+		r.Post("/internal/appeals/{appealId}/collected", s.appealCollected)
+		r.Post("/internal/appeals/{appealId}/uploaded", s.appealUploaded)
+		r.Post("/internal/appeals/escalations/run", s.appealEscalations)
 
 		// Case management: assignment, escalation, relationships, checklists,
 		// calendar, notifications, saved views, letters.
